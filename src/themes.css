@@ -1,0 +1,55 @@
+/* Los tokens solo se heredan dentro de la sesión. */
+.shell {
+  color-scheme: dark;
+  --page:#070e17; --glow:#0b1d2c; --sidebar:#09121d; --surface:#0c1723;
+  --ink:#edf4fa; --field:#07121e; --button:#101f2d; --edge:#314656;
+  --approved:#75dfb4; --blocked:#ff9baa; --review:#efc77e;
+  color:var(--ink);background:radial-gradient(at 78% 0,var(--glow),transparent 60%),var(--page);
+}
+.shell[data-theme=light] {
+  color-scheme:light;
+  --page:#eff4f8; --glow:#e4f3f6; --sidebar:#f9fcfd; --surface:#fff;
+  --ink:#172f41; --mute:#4b6577; --cyan:#006c82; --gold:#875a13; --line:#c9d9e1;
+  --field:#fbfdfe; --button:#f1f7fa; --edge:#a9c1cd; --tint:#e2f3f6;
+  --approved:#17694c; --blocked:#a42a48; --review:#88590f;
+}
+.shell aside{background:var(--sidebar)}
+.shell .panel:not(.viewport){background-color:var(--surface);border-color:var(--line)}
+.bar-tools{display:flex;align-items:center;gap:12px;margin-left:auto;min-width:0}
+.theme-toggle{display:grid;place-items:center;width:34px;height:34px;flex:none;background:var(--button);border-color:var(--edge);color:var(--cyan)}
+.shell :is(.viewport,.trainnet){color-scheme:dark;--cyan:#47dcf5;--mute:#96a7b8;--line:#233345;color:#edf4fa;background:radial-gradient(ellipse at 50% 50%,#09121c,#040911 75%)}
+.shell .training .trainnet{background-color:#040911}
+.risk-readout{display:flex;align-items:center;gap:clamp(16px,2vw,32px);border:1px solid var(--line);border-inline-start:3px solid var(--signal);border-radius:8px;padding:14px 18px;background:linear-gradient(105deg,color-mix(in srgb,var(--signal) 9%,var(--surface)),var(--surface) 75%)}
+.risk-dial{width:92px;aspect-ratio:1;position:relative;display:grid;place-items:center;flex:none;color:var(--signal)}.risk-dial svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:5}.dial-track{stroke:var(--line)}.dial-value{stroke:currentColor;stroke-linecap:round}.risk-dial b{font:600 19px/1 Consolas,monospace}.risk-dial small{color:inherit;font-size:12px}.readout-label{font:10px Consolas,monospace;letter-spacing:.12em;color:var(--mute)}.risk-readout h4{margin:7px 0;display:flex;align-items:center;gap:8px;color:var(--signal);font-size:clamp(17px,1.6vw,24px)}
+.neuron-readout{padding:14px;background:color-mix(in srgb,var(--cyan) 4%,transparent)}.neuron-readout header,.neuron-readout dt{display:flex;gap:8px;align-items:center}.neuron-readout header svg{color:var(--cyan)}.neuron-readout header span{margin-left:auto;color:var(--mute);font:11px Consolas,monospace}.neuron-readout dl{display:flex;gap:30px;border-block:1px solid var(--line);padding:10px 0;margin:10px 0}.neuron-readout dt,.weight-list i{color:var(--mute)}.neuron-readout dd{margin:5px 0 0;font:600 16px Consolas,monospace}.weight-list{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 9px}.neuron-readout details section{margin-top:10px}.weight-list span{font:12px Consolas,monospace;padding:4px 7px;border:1px solid var(--line);border-radius:5px}.weight-list i{font-style:normal;margin-right:5px;font-size:10px}.positive{color:var(--cyan)}.negative{color:var(--blocked)}.viewport{--blocked:#ff9baa}.shell .metrics b,.epoch-strip,.series-labels,.risk-dial{font-variant-numeric:tabular-nums}.module>.subtitle{max-width:76ch}.shell .panel h3{line-height:1.35}
+@media(prefers-reduced-motion:no-preference){.shell .dial-value{animation:dial-in .72s ease-out both}.shell :is(.risk-readout,.neuron-readout,.metrics b,.epoch-strip .badge){animation:arrive .22s ease-out both}.shell nav button{transition:background-color .18s,color .18s,transform .18s}.shell nav button:hover{transform:translateX(2px)}.shell button:active:not(:disabled){transform:translateY(1px)}}@keyframes dial-in{from{stroke-dashoffset:100}}
+.shell[data-theme=light] :is(.bar,.legend,.panel label,.panel details,.slider>span>span,.brand small,.collapse,nav small,nav button,th){color:var(--mute)}
+.shell[data-theme=light] :is(.eyebrow,.brand b,.metrics b,.slider input[type=number]){color:var(--cyan)}
+.shell[data-theme=light] .status{color:var(--approved)}
+.shell[data-theme=light] :is(.badge,.avatar,nav .nav-active,.matrix button[aria-pressed=true]){color:var(--cyan);background:var(--tint);border-color:var(--edge)}
+.shell[data-theme=light] button:not(.primary,.bare,.collapse,.textbtn,.nav-active,.toast,[aria-pressed=true]),.shell[data-theme=light] :is(input:not([type=checkbox],[type=range]),select){background-color:var(--field);border-color:var(--edge);color:var(--ink)}
+.shell[data-theme=light] nav button:not(.nav-active){background:transparent;border-color:transparent}
+.shell[data-theme=light] .primary{background:var(--cyan);color:white;border-color:var(--cyan)}
+.shell[data-theme=light] button:hover:not(:disabled){filter:none;background-color:var(--tint);color:var(--cyan);border-color:var(--cyan)}
+.shell[data-theme=light] :is(input[type=range],input[type=checkbox],progress){accent-color:var(--cyan)}
+.shell[data-theme=light] :is(.learning-chart,.arch-controls .slider,.result-readout,thead){background:var(--button);border-color:var(--line)}
+.shell[data-theme=light] .result-readout{border-left-color:var(--signal)}
+.shell[data-theme=light] tbody tr:hover{background:var(--tint)}
+.shell[data-theme=light] .toast{background:var(--surface);border-color:var(--cyan);color:var(--ink);box-shadow:0 5px 20px #18394d21}
+.shell[data-theme=light] .error{color:var(--blocked)}
+.shell[data-theme=light] :is(.series-labels,.chart polyline){color:var(--cyan);stroke:var(--cyan)}
+.shell[data-theme=light] .series-labels span:last-child{color:var(--gold)}
+.shell[data-theme=light] .learning-chart text{fill:var(--mute)}
+.shell[data-theme=light] .learning-chart path{stroke:var(--line)}
+.shell[data-theme=light] .learning-chart g[fill]{fill:var(--cyan);stroke:var(--cyan)}
+.shell[data-theme=light] .learning-chart g[fill]+g[fill]{fill:var(--gold);stroke:var(--gold)}
+.shell[data-theme=light] .learning-chart polyline{stroke:inherit}
+.shell[data-theme=light] .chart circle{fill:var(--gold)}
+.shell[data-theme=light] .technical{border-color:var(--line)}
+.shell[data-theme=light] .technical text{fill:var(--mute)}
+.shell[data-theme=light] .technical path{stroke-opacity:.46}
+.shell[data-theme=light] .technical circle{stroke:var(--cyan);stroke-width:.7}
+/* El visor conserva un contraste estable, incluidos sus rótulos y controles. */
+.shell[data-theme=light] .viewport{--field:#09141f;--edge:#314656;--ink:#edf4fa;--tint:#113141;--button:#101f2d}
+.shell[data-theme=light] .viewport .badge{background:#12323f}
+@media(prefers-reduced-motion:no-preference){.shell,.shell :is(aside,.panel,.bar,button,select,input,.learning-chart,.badge,.slider,.result-readout,td,th){transition:background-color .18s ease,color .18s ease,border-color .18s ease}}
