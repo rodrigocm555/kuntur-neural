@@ -34,10 +34,12 @@ export function parseCSV(text) {
     throw Error(
       "CSV inválido: revisa los separadores y el número de columnas.",
     );
-  if (columns.some((k) => !meta.fields.includes(k)))
+  if (meta.renamedHeaders && Object.keys(meta.renamedHeaders).length)
+    throw Error("CSV inválido: hay encabezados repetidos.");
+  if (columns.some((k) => !meta.fields?.includes(k)))
     throw Error("Columnas requeridas: " + columns.join(", "));
   if (data.length > 10000) throw Error("Máximo: 10 000 registros por archivo.");
-  let ids = new Set(),
+  let ids = new Set(), features = new Set(),
     rows = data.map((a, i) => {
       let fail = (s) => {
         throw Error(`Fila ${i + 2}: ${s}`);
@@ -49,7 +51,7 @@ export function parseCSV(text) {
       let x = columns.slice(2, 7).map((k, j) => {
         let v = Number(a[k]);
         if (
-          !a[k].trim() ||
+          !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(a[k].trim()) ||
           !Number.isFinite(v) ||
           v < ranges[j][0] ||
           v > ranges[j][1] ||
@@ -58,6 +60,9 @@ export function parseCSV(text) {
           fail(`${k} fuera de rango o tipo inválido`);
         return v;
       });
+      const key = x.join(",");
+      if (features.has(key)) fail("variables idénticas a otra fila; evita duplicados entre particiones");
+      features.add(key);
       let label = a.etiqueta.trim().toLowerCase(),
         y = ["fraudulenta", "1"].includes(label)
           ? 1

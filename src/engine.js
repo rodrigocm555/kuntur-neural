@@ -18,11 +18,12 @@ export const scenarios = {
   "Transferencia habitual": [1.2, 14, 2, 4, 350],
   "Transferencia de madrugada": [2, 3, 2, 15, 140],
   "Dispositivo nuevo": [2, 18, 3, 25, 1],
+  "Actividad moderada de madrugada": [5, 4, 4, 60, 25],
   "Actividad inusual": [5, 4, 6, 450, 25],
   "Operación altamente sospechosa": [13, 2, 10, 1700, 1],
 };
-export const normalize = (x) =>
-  x.map((v, i) => (v - ranges[i][0]) / (ranges[i][1] - ranges[i][0]));
+export const normalize = (x, limits = ranges) =>
+  x.map((v, i) => (v - limits[i][0]) / (limits[i][1] - limits[i][0]));
 export function rng(seed) {
   let n = seed | 0;
   return () => {
@@ -37,9 +38,13 @@ function shuffle(a, r) {
   }
   return a;
 }
-export function generate(seed = 1107) {
+export function generate(seed = 1107, count=2000, fraud=10) {
+  if (!Number.isSafeInteger(seed) || !Number.isInteger(count) || count<14 || count>10000 ||
+      !Number.isFinite(fraud) || fraud<=0 || fraud>=100) throw Error('Generación inválida: usa 14–10 000 operaciones, semilla entera y fraude entre 0 y 100 %.');
+  const positives=Math.round(count*fraud/100);
+  if(Math.min(positives,count-positives)<7)throw Error('Se requieren al menos 7 operaciones por clase.');
   const r = rng(seed),
-    rows = Array.from({ length: 2000 }, (_, i) => {
+    rows = Array.from({ length: count }, (_, i) => {
       const x = [
         +(0.1 + 14.9 * r() ** 3).toFixed(1),
         Math.floor(r() * 24),
@@ -73,12 +78,14 @@ export function generate(seed = 1107) {
   rows
     .sort((a, b) => b.score - a.score)
     .forEach((a, i) => {
-      a.y = +(i < 200);
+      a.y = +(i < positives);
       delete a.score;
     });
   return shuffle(rows, r);
 }
-export function split(rows, seed = 1107) {
+export function split(rows, seed = 1107, ratios=[70,15,15]) {
+  if (!Number.isSafeInteger(seed) || ratios.length!==3 || !ratios.every(v=>Number.isInteger(v)&&v>0) || ratios.reduce((a,b)=>a+b,0)!==100)
+    throw Error('La división requiere tres porcentajes enteros positivos que sumen 100 % y una semilla entera.');
   const r = rng(seed),
     sets = [[], [], []];
   for (let y of [0, 1]) {
@@ -86,8 +93,9 @@ export function split(rows, seed = 1107) {
         rows.filter((a) => a.y === y),
         r,
       ),
-      a = Math.floor(0.7 * g.length),
-      b = Math.floor(0.15 * g.length);
+      a = Math.floor((ratios[0]/100) * g.length),
+      b = Math.floor((ratios[1]/100) * g.length);
+    if (!a || !b || a+b>=g.length)throw Error('No hay suficientes ejemplos de ambas clases en cada partición.');
     [g.slice(0, a), g.slice(a, a + b), g.slice(a + b)].forEach((v, i) =>
       sets[i].push(...v),
     );
@@ -100,7 +108,11 @@ export const validArch = (a) =>
   Array.isArray(a) &&
   a.length > 0 &&
   a.length < 4 &&
-  a.every((n) => Number.isInteger(n) && n >= 2 && n <= 16);
+    a.every((n) => Number.isInteger(n) && n >= 2 && n <= 16);
+export const validConfig = ({ epochs, batch, lr }) =>
+  Number.isInteger(epochs) && epochs >= 1 && epochs <= 150 &&
+  Number.isInteger(batch) && batch >= 4 && batch <= 256 &&
+  Number.isFinite(lr) && lr >= 0.0001 && lr <= 0.05;
 export const params = (a) =>
   a.slice(1).reduce((v, n, i) => v + (a[i] + 1) * n, 0);
 export function create(hidden = [12, 6], lr = 0.001, seed = 1107) {
@@ -130,7 +142,7 @@ export const weights = (m) =>
   });
 export const predict = (m, x) =>
   tf.tidy(() => {
-    let t = tf.tensor2d([normalize(x)]),
+    let t = tf.tensor2d([normalize(x, m.normalization)]),
       acts = [Array.from(t.dataSync())];
     for (const l of m.layers) {
       t = l.apply(t);
@@ -141,10 +153,11 @@ export const predict = (m, x) =>
 export const scores = (m, rows) =>
   tf.tidy(() =>
     Array.from(
-      m.predict(tf.tensor2d(rows.map((a) => normalize(a.x)))).dataSync(),
+      m.predict(tf.tensor2d(rows.map((a) => normalize(a.x, m.normalization)))).dataSync(),
     ),
   );
 export function metrics(rows, ps, t = 0.5) {
+  if (rows.length !== ps.length) throw Error("Faltan predicciones de evaluación.");
   let tp = 0,
     tn = 0,
     fp = 0,
@@ -165,32 +178,55 @@ export function metrics(rows, ps, t = 0.5) {
     Especificidad: d(tn, tn + fp),
   };
 }
+export function precisionRecall(rows, ps) {
+  const positives = rows.filter((r) => r.y === 1).length;
+  if (!positives || rows.length !== ps.length) return [];
+  const sorted = ps.map((score, i) => ({ score, y: rows[i].y }))
+    .sort((a, b) => b.score - a.score);
+  let tp = 0;
+  return sorted.flatMap(({ score, y }, i) => {
+    tp += y;
+    return sorted[i + 1]?.score === score ? [] : [{
+      threshold: score, recall: tp / positives, precision: tp / (i + 1),
+    }];
+  });
+}
+export function classWeights(rows) {
+  const positive = rows.filter((r) => r.y === 1).length;
+  const negative = rows.length - positive;
+  if (!positive || !negative) throw Error("El entrenamiento requiere ambas clases.");
+  return { 0: Math.max(1, positive / negative), 1: Math.max(1, negative / positive) };
+}
 export async function train(m, sets, cfg, control, onEpoch) {
-  const [tr, va] = sets,
-    tensors = [tr, va].flatMap((s) => [
-      tf.tensor2d(s.map((a) => normalize(a.x))),
+  if (!validConfig(cfg)) throw Error("Configuración de entrenamiento inválida.");
+  const [tr, va] = sets;
+  const classWeight = cfg.weighted ? classWeights(tr) : undefined;
+  if (!tr.length || !va.length) throw Error("Entrenamiento o validación sin muestras.");
+  const tensors = tf.tidy(() => [tr, va].flatMap((s) => [
+      tf.tensor2d(s.map((a) => normalize(a.x, m.normalization))),
       tf.tensor2d(s.map((a) => [a.y])),
-    ]);
+    ]));
   const [x, y, vx, vy] = tensors;
-  let count = tr.filter((a) => a.y).length;
+  let batches = 0;
+  const batchesPerEpoch = Math.ceil(tr.length / cfg.batch);
   try {
     await m.fit(x, y, {
       epochs: cfg.epochs,
       batchSize: cfg.batch,
       validationData: [vx, vy],
       shuffle: false,
-      classWeight: cfg.weighted
-        ? { 0: 1, 1: (tr.length - count) / count }
-        : undefined,
+      classWeight,
       callbacks: {
         onBatchEnd: async () => {
+          batches++;
+          await tf.nextFrame();
           while (control.pause && !control.cancel)
             await new Promise((r) => setTimeout(r, 70));
           if (control.cancel) m.stopTraining = true;
-          await tf.nextFrame();
         },
         onEpochEnd: async (e, l) => {
-          onEpoch(e + 1, l);
+          if (batches === batchesPerEpoch) onEpoch(e + 1, l);
+          batches = 0;
           await tf.nextFrame();
         },
       },
@@ -206,6 +242,28 @@ export const refValues = (rows) =>
         Math.floor(rows.length / 2)
       ],
   );
+export function experiment(dataset, sets, arch, cfg) {
+  return {
+    arch: [...arch], cfg: { ...cfg }, seed: dataset.seed,
+    source: dataset.source ?? "Sintético", test: sets[2], ref: refValues(sets[0]),
+    normalization: ranges.map((r) => [...r]),
+    importedRows: dataset.rows,
+  };
+}
+let demoExperiment;
+export const getDemoExperiment = () =>
+  demoExperiment ??= experiment({ seed: 1107 }, split(generate()), [12, 6], {
+    epochs: 30, batch: 32, lr: 0.001, weighted: true,
+  });
+export async function loadVersion(version) {
+  if (!version?.test?.length || !version.ref?.every(Number.isFinite) ||
+      version.ref.length !== fields.length || version.normalization?.length !== fields.length ||
+      !version.normalization.every((r) => r?.length === 2 && r.every(Number.isFinite) && r[0] < r[1]))
+    throw Error("La versión no tiene sus datos de evaluación o normalización.");
+  const m = await tf.loadLayersModel("indexeddb://kuntur-" + version.id);
+  m.normalization = version.normalization;
+  return m;
+}
 export const release = (m) => {
   if (m) {
     m.optimizer?.dispose();
@@ -219,9 +277,13 @@ export async function ready() {
 export async function loadDemo() {
   let raw = await (await fetch(`${import.meta.env.BASE_URL}demo.json`)).json();
   let m = create();
-  const ts = raw.flatMap((l) => [tf.tensor2d(l.w), tf.tensor1d(l.b)]);
-  m.setWeights(ts);
-  tf.dispose(ts);
-  return m;
+  try {
+    tf.tidy(() => m.setWeights(raw.flatMap((l) => [tf.tensor2d(l.w), tf.tensor1d(l.b)])));
+    m.normalization = getDemoExperiment().normalization;
+    return m;
+  } catch (e) {
+    release(m);
+    throw e;
+  }
 }
 export { tf };

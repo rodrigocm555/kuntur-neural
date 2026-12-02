@@ -53,3 +53,8 @@
 .shell[data-theme=light] .viewport{--field:#09141f;--edge:#314656;--ink:#edf4fa;--tint:#113141;--button:#101f2d}
 .shell[data-theme=light] .viewport .badge{background:#12323f}
 @media(prefers-reduced-motion:no-preference){.shell,.shell :is(aside,.panel,.bar,button,select,input,.learning-chart,.badge,.slider,.result-readout,td,th){transition:background-color .18s ease,color .18s ease,border-color .18s ease}}
+.shell .architecture-view{height:clamp(270px,49vw,510px);margin-block:14px;overflow:hidden;border:1px solid #2b5269;border-radius:10px;background:radial-gradient(ellipse at 45% 32%,#122d43,#050b14 75%);color-scheme:dark}
+.architecture-view circle[role=button]{cursor:pointer}
+.architecture-view circle[role=button]:focus-visible{outline:none;stroke:#fff6c3;stroke-width:2.5px}
+.shell .architecture-selection .neuron-readout{color-scheme:dark;--cyan:#75e7ff;--line:#2b5269;--mute:#abc4d3;--blocked:#ff9baa;background:#0c1927;color:#edf4fa;border:1px solid #2b5269;border-left:3px solid #75e7ff}
+.dataset-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}.dataset-options input{width:100%}.partition-strip{display:flex;overflow:hidden;border-radius:5px}.partition-strip span{text-align:center;background:#16516a;color:white;font:12px monospace;padding:5px 0}.partition-strip span:nth-child(2){background:#665028}.partition-strip span:nth-child(3){background:#50486e}.bar-tools select{max-width:clamp(9rem,23vw,24rem)}

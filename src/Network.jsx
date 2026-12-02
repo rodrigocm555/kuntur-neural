@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -414,10 +414,11 @@ function Scene({
     </>
   );
 }
-function Flat({ ns, ws, acts, onPick, sel }) {
+function Flat({ ns, ws, acts, onPick, sel, architecture = false }) {
+  const id = useId();
   let pts = ns.map((n, l) =>
     Array.from({ length: n }, (_, i) => [
-      65 + (l * 570) / (ns.length - 1),
+      (architecture ? 47 : 65) + (l * (architecture ? 606 : 570)) / (ns.length - 1),
       n === 1 ? 140 : 30 + (220 * i) / (n - 1),
     ]),
   );
@@ -429,13 +430,20 @@ function Flat({ ns, ws, acts, onPick, sel }) {
       style={{ width: "100%", height: "100%" }}
     >
       <defs>
-        <radialGradient id="orb">
+        <radialGradient id={`${id}-orb`} cx={architecture ? '.31' : undefined} cy={architecture ? '.25' : undefined} r={architecture ? '.75' : undefined}>
           <stop stopColor="white" />
-          <stop offset=".35" stopColor="#a1f6ff" />
-          <stop offset="1" stopColor="#0788ac" />
+          <stop offset=".35" stopColor={architecture ? '#69e7fb' : '#a1f6ff'} />
+          <stop offset="1" stopColor={architecture ? '#08415f' : '#0788ac'} />
         </radialGradient>
+        {architecture && <>
+          <radialGradient id={`${id}-out`} cx=".3" cy=".24" r=".76"><stop stopColor="#fff9d4"/><stop offset=".4" stopColor="#ffc168"/><stop offset="1" stopColor="#70421a"/></radialGradient>
+          <linearGradient id={`${id}-plane`} x2="1" y2="1"><stop stopColor="#71d9f1" stopOpacity=".25"/><stop offset="1" stopColor="#287494" stopOpacity=".06"/></linearGradient>
+        </>}
       </defs>
-      {pts.map((layer,l)=>{const x=layer[0][0],color=l===pts.length-1?'#eabb76':'#53cddd';return <g key={l}><path d={`M${x-20} 18 l40 -9 v251 l-40 9 z`} fill={color} fillOpacity=".055" stroke={color} strokeOpacity=".24"/><text x={x} y="288" fill={color} fontFamily="monospace" fontSize="10" textAnchor="middle">{l===0?'ENTRADA':l===pts.length-1?'SALIDA':'OCULTA '+l} · {layer.length}</text></g>})}
+      {pts.map((layer,l)=>{const x=layer[0][0],color=l===pts.length-1?'#eabb76':architecture?'#73def5':'#53cddd';return <g key={l}>
+        {architecture && <path d={`M${x-21} 17 l8 6 m35 -17 l8 6 m0 251 l-8 -6 m-35 17 l-8 -6 v-251 l43 -11 v251 l-43 11`} fill="none" stroke={color} strokeOpacity=".27"/>}
+        <path d={`M${x-20 + (architecture ? 7 : 0)} ${architecture ? 23 : 18} l40 -9 v251 l-40 9 z`} fill={architecture ? `url(#${id}-plane)` : color} fillOpacity={architecture ? 1 : '.055'} stroke={color} strokeOpacity={architecture ? (sel?.[0] === l ? '.95' : '.59') : '.24'}/>
+        <text x={x} y="288" fill={color} fontFamily="monospace" fontSize="10" textAnchor="middle">{l===0?'ENTRADA':l===pts.length-1?'SALIDA':'OCULTA '+l} · {layer.length}</text></g>})}
       {pts
         .slice(1)
         .map((layer, k) =>
@@ -456,8 +464,8 @@ function Flat({ ns, ws, acts, onPick, sel }) {
                   sel &&
                   ((sel[0] === k && sel[1] === i) ||
                     (sel[0] === k + 1 && sel[1] === j))
-                    ? 0.96
-                    : 0.22
+                     ? 0.96
+                     : architecture ? (sel ? 0.09 : 0.34) : 0.22
                 }
                 strokeWidth={0.5 + Math.min(2, Math.abs(ws[k]?.w[i][j] ?? 0.4))}
               />
@@ -466,19 +474,28 @@ function Flat({ ns, ws, acts, onPick, sel }) {
         )}
       {pts.map((layer, l) =>
         layer.map(([x, y], i) => (
+          <React.Fragment key={`${l}-${i}`}>
+          {architecture && sel?.[0] === l && sel[1] === i && <circle cx={x} cy={y} r={l === ns.length - 1 ? 17 : 12} fill="none" stroke="#fff0bb" strokeWidth="1.5" pointerEvents="none"/>}
           <circle
-            key={`${l}-${i}`}
             tabIndex="0"
             role="button"
             aria-label={`Capa ${l}, neurona ${i + 1}`}
-            onKeyDown={(e) => e.key === "Enter" && onPick?.(l, i)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || (architecture && e.key === " ")) {
+                e.preventDefault();
+                onPick?.(l, i);
+              }
+            }}
             onClick={() => onPick?.(l, i)}
             cx={x}
             cy={y}
             r={l === ns.length - 1 ? 10 : 6}
-            fill={l === ns.length - 1 ? "#f4c16e" : "url(#orb)"}
+            fill={l === ns.length - 1 ? (architecture ? `url(#${id}-out)` : "#f4c16e") : `url(#${id}-orb)`}
+            stroke={architecture ? (sel?.[0] === l && sel[1] === i ? '#fff8d6' : '#80c9dc') : undefined}
+            aria-pressed={architecture ? sel?.[0] === l && sel[1] === i : undefined}
             opacity={0.66 + 0.34 * Math.min(1, acts?.[l]?.[i] ?? 1)}
           />
+          </React.Fragment>
         )),
       )}
     </svg>
@@ -505,10 +522,11 @@ export default function Network({
   stage,
   reset = 0,
   technical = false,
+  architecture = false,
   integrated = false,
 }) {
   let pts = useMemo(() => layout(ns), [ns.join(",")]),
-    flat = <Flat {...{ ns, ws, acts, onPick, sel, technical }} />;
+    flat = <Flat {...{ ns, ws, acts, onPick, sel, architecture }} />;
   return technical ? (
     flat
   ) : (

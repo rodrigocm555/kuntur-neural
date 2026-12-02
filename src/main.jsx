@@ -19,9 +19,11 @@ import {
   Maximize,
   StepForward,
   SlidersHorizontal,
-  Sun, Moon,
+  Sun, Moon, FolderOpen,
 } from "lucide-react";
-import Login, { Logo } from "./Login";
+import { Logo } from "./Login";
+import { Workspace, Projects } from './Workspace.jsx';
+import { locate, rowsFor, updateProject } from './workspace';
 import LearningChart from './LearningChart';
 import Network from "./Network";
 import * as E from "./engine";
@@ -34,12 +36,13 @@ import {RiskReadout,NeuronReadout} from './Readouts';
 const names = [
     "Simulador antifraude",
     "Cola de verificación",
-    "Historial de datos",
+    "Datasets",
     "Arquitectura",
     "Entrenamiento",
     "Evaluación",
     "Registro de modelos",
     "Guía interactiva",
+    "Proyectos",
   ],
   icons = [
     ScanLine,
@@ -50,6 +53,7 @@ const names = [
     ChartNoAxesCombined,
     Archive,
     BookOpen,
+    FolderOpen,
   ];
 const dcfg = { epochs: 30, batch: 32, lr: 0.001, weighted: true };
 export function Slider({ label, value, set, min, max, step = 1, unit = "" }) {
@@ -127,23 +131,22 @@ export function Graph({ data, keys }) {
     </div>
   );
 }
-function App() {
+function App({space,project,commit,session,logout}) {
   const [theme,setTheme]=useState(()=>get('theme','dark')==='light'?'light':'dark');
   function toggleTheme(){const next=theme==='dark'?'light':'dark';setTheme(next);put('theme',next)}
-  let [session, S] = useState(get("session", null)),
-    [page, P] = useState(0),
+  let [page, P] = useState(project ? 0 : 8),
     [small, Q] = useState(false),
     [msg, M] = useState(""),
     [loading, L] = useState(true),
     [active, A] = useState(null),
-    [activeId, AI] = useState(get("active", "demo")),
-    [versions, V] = useState(get("versions", [])),
-    [dataset, D] = useState(() => get("dataset", { seed: 1107, rows: null })),
-    [arch, H] = useState(get("arch", [12, 6])),
-    [cfg, C] = useState(get("cfg", dcfg)),
+    activeId = project?.active,
+    versions = project?.versions ?? [],
+    selected = project && locate(project), dataset = selected?.version,
+    arch = project?.arch ?? [12,6], cfg = project?.cfg ?? dcfg,
     [draft, DF] = useState(null),
     [history, U] = useState([]),
     [running, R] = useState(false),
+    [registryBusy, setRegistryBusy] = useState(false),
     [paused, PA] = useState(false),
     [elapsed, EL] = useState(0),
     [draftWs, DW] = useState([]),
@@ -151,8 +154,7 @@ function App() {
     [input, I] = useState(E.scenarios["Transferencia habitual"]),
     [scenario, SC] = useState("Transferencia habitual"),
     [output, O] = useState(null),
-    [ops, OP] = useState(get("ops", [])),
-    [th, TH] = useState(get("thresholds", [30, 70])),
+    ops = project?.ops ?? [], th = project?.thresholds ?? [30,70],
     [motion, MO] = useState(
       get("motion", !matchMedia("(prefers-reduced-motion: reduce)").matches),
     ),
@@ -164,20 +166,16 @@ function App() {
     board = useRef(),
     timer = useRef();
   const rows = useMemo(
-      () => dataset.rows ?? E.generate(dataset.seed),
+      () => dataset ? rowsFor(dataset) : [],
       [dataset],
     ),
-    sets = useMemo(() => E.split(rows, dataset.seed), [rows]),
+    sets = useMemo(() => dataset ? E.split(rows, dataset.seed, dataset.ratios) : [[],[],[]], [rows,dataset]),
     ws = useMemo(() => (active ? E.weights(active) : []), [active]),
     ns = [5, ...ws.map((l) => l.b.length)],
     modelName =
-      versions.find((v) => v.id === activeId)?.name ?? "Kuntur · Demo 1.0",
-    ref = useMemo(
-      () =>
-        versions.find((v) => v.id === activeId)?.ref ??
-        E.refValues(E.split(E.generate())[0]),
-      [activeId, versions],
-    ),
+      versions.find((v) => v.id === activeId)?.name ?? (activeId==='demo'?"Kuntur · Demo 1.0":"Sin modelo"),
+    activeExperiment = activeId === "demo" ? E.getDemoExperiment() : versions.find((v) => v.id === activeId),
+    ref = activeExperiment?.ref,
     demoActs = useMemo(
       () =>
         active
@@ -186,27 +184,34 @@ function App() {
       [active],
     );
   useEffect(() => {
+    let live=true;
+    const loaded=m=>live?A(m):E.release(m);
     (async () => {
       try {
         await E.ready();
+        if (!activeId) return;
         if (activeId !== "demo") {
           try {
-            A(await E.tf.loadLayersModel("indexeddb://kuntur-" + activeId));
+            loaded(await E.loadVersion(activeExperiment));
             return;
           } catch {
-            AI("demo");
-            put("active", "demo");
-            M("No se encontró el modelo guardado. Se ha recuperado la demo.");
+            M("No se pudo recuperar el modelo. Selecciona otra versión en Registro de modelos.");return;
           }
         }
         try {
-          A(await E.loadDemo());
+          loaded(await E.loadDemo());
         } catch {
           let m = E.create();
-          await E.train(m, E.split(E.generate()), dcfg, {}, (e) =>
-            M(`Preparando demo: época ${e}/30`),
-          );
-          A(m);
+          try {
+            m.normalization = E.getDemoExperiment().normalization;
+            await E.train(m, E.split(E.generate()), dcfg, {}, (e) =>
+              M(`Preparando demo: época ${e}/30`),
+            );
+          } catch (error) {
+            E.release(m);
+            throw error;
+          }
+           loaded(m);
           M("");
         }
       } catch (e) {
@@ -220,18 +225,19 @@ function App() {
         "Almacenamiento local no disponible o lleno. Los cambios solo se conservan en esta sesión.",
       );
     window.addEventListener("storage-error", err);
-    return () => window.removeEventListener("storage-error", err);
+    return () => {live=false;window.removeEventListener("storage-error", err)};
   }, []);
   useEffect(() => () => E.release(active), [active]);
   useEffect(() => () => E.release(draft), [draft]);
   useEffect(() => {
-    put("arch", arch);
-    put("cfg", cfg);
-    put("thresholds", th);
-    put("ops", ops);
-    put("versions", versions);
     put("motion", motion);
-  }, [arch, cfg, th, ops, versions, motion]);
+  }, [motion]);
+  const modify=fn=>commit(s=>updateProject(s,project.id,fn));
+  const store=(key,value)=>modify(p=>({...p,[key]:typeof value==='function'?value(p[key]):value}));
+  const quiet=(key,value)=>store(key,value).catch(e=>M(e.message));
+  const C=v=>quiet('cfg',v), OP=v=>quiet('ops',v), TH=v=>quiet('thresholds',v), V=v=>store('versions',v);
+  const locked=running||registryBusy||loading;
+  const open=id=>{if(!locked&&!ctrl.current.running)commit(s=>{if(!s.projects.some(p=>p.id===id))throw Error('Proyecto no disponible.');return {...s,activeProject:id}}).catch(e=>M(e.message))};
   useEffect(() => {
     if (progress < 0 || !motion) return;
     timer.current = setTimeout(
@@ -246,34 +252,27 @@ function App() {
       ST(null);
       window.scrollTo(0, 0);
     },
-    enter = (name) => {
-      put("session", name);
-      S(name);
-    },
     changeArch = (a) => {
-      if (E.validArch(a)) {
-        H(a);
+      if (!registryBusy && !ctrl.current.running && E.validArch(a)) {
+        quiet('arch',a);
         DF(null);
         DW([]);
         U([]);
         SE(null);
       }
     },
-    changeData = (d) => {
-      if (running) return;
-      D(d);
-      put("dataset", d);
-      DF(null);
-      DW([]);
-      U([]);
+    changeCatalog = async (fn) => {
+      if (ctrl.current.running || registryBusy) throw Error("Espera a que termine el entrenamiento o el guardado antes de cambiar el dataset.");
+      await modify(fn);
     },
-    activate = (m, id) => {
+    activate = async (m, id) => {
+      try{await store('active',id)}catch(e){E.release(m);throw e}
       A(m);
-      AI(id);
-      put("active", id);
       O(null);
       CO(null);
-      SE(null);
+       SE(null);
+       ST(null);
+       PR(-1);
     },
     analyze = () => {
       let p = E.predict(active, input),
@@ -292,7 +291,8 @@ function App() {
           x: [...input],
           f,
           model: modelName,
-          modelId: activeId,
+           modelId: activeId,
+           projectId:project.id,
           decision: E.decision(p.risk, ...th),
           weights:
             E.decision(p.risk, ...th) === "Verificación adicional"
@@ -307,40 +307,53 @@ function App() {
       PR(motion ? 0 : -1);
     },
     run = async () => {
-      if (running) return;
-      let m = E.create(arch, cfg.lr);
+       if (!dataset || ctrl.current.running || registryBusy || !E.validConfig(cfg)) return;
+       let m = E.create(arch, cfg.lr);
+        m.experiment = E.experiment(dataset, sets, arch, cfg);
+        const runId=crypto.randomUUID(), logs=[];
+        Object.assign(m.experiment,{projectId:project.id,datasetVersionId:dataset.id,runId});
+       m.normalization = m.experiment.normalization;
       DF(m);
       DW(E.weights(m));
       R(true);
       PA(false);
       U([]);
       EL(0);
-      ctrl.current = {};
-      m.trainingConfig = { ...cfg };
+       ctrl.current = { running: true };
+       M("");
       let start = performance.now();
       try {
-        await E.train(m, sets, cfg, ctrl.current, (e, l) => {
-          U((a) => [...a, { ...l, epoch: e }]);
+         await E.train(m, sets, cfg, ctrl.current, (e, l) => {
+           U((a) => [...a, { ...l, epoch: e }]);
+           logs.push({...l,epoch:e});
           DW(E.weights(m));
           EL((performance.now() - start) / 1000);
-        });
+         });
+         const result={id:runId,date:new Date().toISOString(),projectId:project.id,datasetVersionId:dataset.id,arch,cfg,history:logs,epochs:logs.length,status:ctrl.current.cancel?'Cancelado':'Completado',metrics:E.metrics(sets[2],E.scores(m,sets[2]))};
+         await store('runs',r=>[...r,result]);
+         DW(E.weights(m));
         M(
           ctrl.current.cancel
             ? "Entrenamiento cancelado. Se conservan los pesos alcanzados."
             : "Entrenamiento finalizado. Evalúa y registra esta versión.",
         );
-      } catch (e) {
-        M("Error de entrenamiento: " + e.message);
-      } finally {
+       } catch (e) {
+         DF(null);
+         DW([]);
+         U([]);
+         M("Error de entrenamiento: " + e.message);
+       } finally {
+         ctrl.current.running = false;
         R(false);
         PA(false);
       }
     };
   const ctx = {
     rows,
+    project,modify,selected,
     sets,
     dataset,
-    changeData,
+    changeCatalog,
     active,
     activeId,
     activate,
@@ -348,8 +361,9 @@ function App() {
     versions,
     V,
     draft,
-    cfg: draft?.trainingConfig ?? cfg,
-    arch,
+    activeExperiment,
+    registryBusy,
+    setRegistryBusy,
     history,
     ops,
     OP,
@@ -358,23 +372,13 @@ function App() {
     M,
     goto,
     running,
+    dataLocked: running || registryBusy,
   };
   let pick = (l, i) => SE(sel?.[0] === l && sel?.[1] === i ? null : [l, i]);
   function inspector(w, act) {
     if (!sel) return null;
     return <NeuronReadout key={sel.join(':')} selection={sel} weights={w} acts={act}/>;
   }
-  if (!session)
-    return (
-      <>
-        <Login {...{ enter, ws, loading }} acts={demoActs} />
-        {!loading && !active && msg && (
-          <div className="toast" onClick={() => M("")}>
-            {msg}
-          </div>
-        )}
-      </>
-    );
   return (
     <div data-theme={theme} className={"shell " + (small ? "collapsed" : "")}>
       <aside>
@@ -388,21 +392,24 @@ function App() {
         </button>
         <nav>
           {names.map((n, i) => {
+            // Oculta la guía y su encabezado sin cambiar los índices de navegación.
+            if (n === "Guía interactiva") return null;
             let Icon = icons[i];
             return (
               <React.Fragment key={n}>
-                {[0, 2, 7].includes(i) && (
+                {[0, 2, 7,8].includes(i) && (
                   <small>
                     {i === 0
                       ? "OPERACIONES"
                       : i === 2
                         ? "LABORATORIO DE IA"
-                        : "APRENDIZAJE"}
+                        : i===8 ? "ESPACIO DE TRABAJO" : "APRENDIZAJE"}
                   </small>
                 )}
                 <button
                   className={page === i ? "nav-active" : ""}
                   title={n}
+                  disabled={!project && i!==8}
                   onClick={() => goto(i)}
                 >
                   <Icon size={17} />
@@ -422,12 +429,11 @@ function App() {
             className="bare"
             title="Cerrar sesión"
             onClick={() => {
-              if (running) {
+              if (locked) {
                 M("Cancela el entrenamiento antes de cerrar sesión.");
                 return;
               }
-              S(null);
-              put("session", null);
+              logout();
             }}
           >
             <LogOut size={16} />
@@ -439,7 +445,7 @@ function App() {
           <span>
             Laboratorio <ChevronRight size={13} /> {names[page]}
           </span>
-          <div className="bar-tools"><span className="status">
+          <div className="bar-tools"><select aria-label="Proyecto activo" disabled={locked||!project} value={project?.id??''} onChange={e=>open(e.target.value)}>{!project&&<option value="">Sin proyecto</option>}{space.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><span className="status">
             <i className="dot mint" /> Modelo activo: {modelName}
           </span><button className="theme-toggle" onClick={toggleTheme} aria-label="Modo claro" aria-pressed={theme==='light'} title={theme==='dark'?'Cambiar a modo claro':'Cambiar a modo oscuro'}>{theme==='dark'?<Sun size={17}/>:<Moon size={17}/>}</button></div>
         </header>
@@ -463,13 +469,14 @@ function App() {
                 "Observa cómo cambian los pesos de la red en cada época.",
                 "Mide la capacidad del modelo sobre operaciones reservadas.",
                 "Gestiona las versiones del laboratorio y el modelo en producción simulada.",
-                "Experimenta con una neurona y descubre cómo aprende.",
+                 "Experimenta con una neurona y descubre cómo aprende.",
+                 "Organiza los proyectos antifraude de tu perfil local.",
               ][page]
             }
           </p>
-          {loading ? (
+          {page===8 ? <Projects {...{space,current:project,commit,locked,M,open}}/> : loading ? (
             <p>Preparando motor neuronal…</p>
-          ) : page === 0 ? (
+          ) : ((!active && page===0)||(!dataset&&page===4)||(!active&&!draft&&page===5)) ? <div className="panel"><h3>{!dataset?'Aún no hay un dataset activo':'Aún no hay un modelo activo'}</h3><p>Selecciona los datos, entrena una red y activa una versión para analizar transferencias.</p><button onClick={()=>goto(!dataset?2:versions.length||draft?6:4)}>{!dataset?'Ir a datasets':versions.length||draft?'Ir al registro':'Ir a entrenamiento'}</button></div> : page === 0 ? (
             <>
               <div className="simulation">
                 <div className="panel viewport" ref={board}>
@@ -608,7 +615,7 @@ function App() {
                   <button
                     className="primary"
                     onClick={analyze}
-                    disabled={!active || (progress >= 0 && motion)}
+                    disabled={!active || !ref || (progress >= 0 && motion)}
                   >
                     <Activity size={16} /> Analizar transferencia
                   </button>
@@ -708,16 +715,17 @@ function App() {
           ) : page === 3 ? (
             <div className="panel">
               <h3>Diseño de red · {draft ? "entrenada" : "sin entrenar"}</h3>
-              <div className="technical">
+              <div className="architecture-view">
                 <Network
                   ns={[5, ...arch, 1]}
                   ws={draftWs}
                   technical
+                  architecture
                   onPick={pick}
                   sel={sel}
                 />
               </div>
-              {inspector(draftWs, null)}
+              {sel && <div className="architecture-selection">{inspector(draftWs, null)}</div>}
               <p>
                 Entrada: 5 variables normalizadas →{" "}
                 {arch.map((n) => `${n} ReLU`).join(" → ")} → 1 sigmoide
@@ -726,7 +734,7 @@ function App() {
                 {arch.length + 2} capas · {arch.reduce((s, n) => s + n, 6)}{" "}
                 neuronas · {E.params([5, ...arch, 1])} parámetros entrenables
               </p>
-              <fieldset className="arch-controls" disabled={running}>
+              <fieldset className="arch-controls" disabled={running || registryBusy}>
                 {arch.map((v, i) => (
                   <Slider
                     key={i}
@@ -735,7 +743,7 @@ function App() {
                     max={16}
                     value={v}
                     set={(n) =>
-                      changeArch(arch.map((a, j) => (i === j ? n : a)))
+                      changeArch(arch.map((a, j) => (i === j ? Math.round(n) : a)))
                     }
                   />
                 ))}
@@ -773,7 +781,7 @@ function App() {
                       label={n}
                       {...{ min, max, step }}
                       value={cfg[k]}
-                      set={(v) => C({ ...cfg, [k]: v })}
+                      set={(v) => C({ ...cfg, [k]: k === "lr" ? v : Math.round(v) })}
                     />
                   ))}
                   <label>
@@ -788,11 +796,11 @@ function App() {
                   </label>
                 </fieldset>
                 <p>
-                  Dar más peso al fraude puede mejorar la sensibilidad y
+                  Dar más peso a la clase menos frecuente puede cambiar la sensibilidad y
                   aumentar las falsas alarmas. Cambia la escala del riesgo.
                 </p>
                 <div className="actions">
-                  <button className="primary" disabled={running} onClick={run}>
+                  <button className="primary" disabled={running || registryBusy || !E.validConfig(cfg)} onClick={run}>
                     Iniciar entrenamiento
                   </button>
                   {running && (
@@ -819,7 +827,7 @@ function App() {
               </div>
               <div className="panel">
                 <h3>Aprendizaje en vivo</h3>
-                <div className="epoch-strip"><span className="badge">{running?(paused?'EN PAUSA':'ENTRENANDO'):history.length?'EN REPOSO':'LISTA PARA ENTRENAR'}</span><b>Época {history.length} / {draft?.trainingConfig?.epochs??cfg.epochs}</b><small>{elapsed.toFixed(1)} s</small><progress aria-label="Progreso de entrenamiento" value={history.length} max={draft?.trainingConfig?.epochs??cfg.epochs}/></div>
+                <div className="epoch-strip"><span className="badge">{running?(paused?'EN PAUSA':'ENTRENANDO'):history.length?'EN REPOSO':'LISTA PARA ENTRENAR'}</span><b>Época {history.length} / {draft?.experiment.cfg.epochs??cfg.epochs}</b><small>{elapsed.toFixed(1)} s</small><progress aria-label="Progreso de entrenamiento" value={history.length} max={draft?.experiment.cfg.epochs??cfg.epochs}/></div>
                 <div className="trainnet">
                   <Network
                     ns={[5, ...arch, 1]}
@@ -855,4 +863,4 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<Workspace Lab={App}/>);

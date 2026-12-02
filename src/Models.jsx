@@ -1,49 +1,29 @@
 import React, { useMemo, useState } from "react";
 import * as E from "./engine";
 import { Stats } from "./Data";
-import { clear, put, get } from "./store";
 export function Evaluation({ ctx }) {
-  let { active, draft, sets, history, running, versions, activeId, modelName } =
+  let { active, draft, activeExperiment, history, running, modelName } =
       ctx,
     [which, W] = useState(draft && !running ? "draft" : "active"),
     [t, T] = useState(50),
     [category, C] = useState("fn");
-  let useDraft = which === "draft" && draft && !running,
+  let useDraft = which === "draft" && draft && !running && history.length > 0,
     m = useDraft ? draft : active,
-    rows = useMemo(
-      () =>
-        useDraft
-          ? sets[2]
-          : activeId === "demo"
-            ? E.split(E.generate())[2]
-            : (versions.find((v) => v.id === activeId)?.test ?? sets[2]),
-      [useDraft, sets, activeId, versions],
-    ),
-    ps = useMemo(() => (m ? E.scores(m, rows) : []), [m, rows]),
-    me = E.metrics(rows, ps, t / 100),
+    experiment = useDraft ? draft.experiment : activeExperiment,
+    rows = experiment?.test,
+    ps = useMemo(() => (m && rows?.length ? E.scores(m, rows) : []), [m, rows]),
+    pr = useMemo(() => ps.length ? ["0,0", ...E.precisionRecall(rows, ps)
+      .map(({ recall, precision }) => `${recall * 400},${100 - precision * 100}`)].join(" ") : "", [ps, rows]);
+  if (!ps.length) return <p>No hay predicciones ni muestras de prueba disponibles para este modelo.</p>;
+  const me = E.metrics(rows, ps, t / 100),
     cats = {
       tp: "Verdaderos positivos",
       tn: "Verdaderos negativos",
       fp: "Falsos positivos",
       fn: "Falsos negativos",
     },
-    examples = rows.filter(
-      (r, i) =>
-        (ps[i] >= t / 100 ? (r.y ? "tp" : "fp") : r.y ? "fn" : "tn") ===
-        category,
-    ),
-    pr = useMemo(() => {
-      let sorted = ps.map((v, i) => [v, rows[i].y]).sort((a, b) => b[0] - a[0]),
-        pos = rows.filter((r) => r.y).length,
-        tp = 0,
-        points = ["0,0"];
-      sorted.forEach(([v, y], i) => {
-        tp += y;
-        if (i === sorted.length - 1 || sorted[i + 1][0] !== v)
-          points.push(`${(tp / pos) * 400},${100 - (tp / (i + 1)) * 100}`);
-      });
-      return points.join(" ");
-    }, [ps, rows]);
+    examples = rows.map((r, i) => ({ r, score: ps[i] })).filter(({ r, score }) =>
+      (score >= t / 100 ? (r.y ? "tp" : "fp") : r.y ? "fn" : "tn") === category);
   return (
     <>
       <div className="panel">
@@ -53,7 +33,7 @@ export function Evaluation({ ctx }) {
           value={useDraft ? "draft" : "active"}
           onChange={(e) => W(e.target.value)}
         >
-          <option value="active">Activo: {modelName}</option>
+          <option value="active" disabled={!active}>Activo: {modelName}</option>
           {draft && !running && history.length > 0 && (
             <option value="draft">Último entrenamiento</option>
           )}
@@ -69,7 +49,7 @@ export function Evaluation({ ctx }) {
           />
         </label>
         <p>
-          {rows.length} muestras de prueba reservadas del modelo. Este umbral es
+          {rows.length} muestras de prueba reservadas del modelo · {versionLabel(ctx.project,experiment.datasetVersionId??ctx.project.demoVersion)} · {experiment.source} · semilla {experiment.seed}. Este umbral es
           independiente de los dos umbrales operativos. Ajustarlo aquí es
           exploratorio, no una nueva validación independiente.
         </p>
@@ -106,9 +86,9 @@ export function Evaluation({ ctx }) {
           </summary>
           <div className="examples">
             {examples.length ? (
-              examples.map((r) => (
+              examples.map(({ r, score }) => (
                 <p key={r.id}>
-                  {r.id} · Riesgo {(ps[rows.indexOf(r)] * 100).toFixed(2)} % ·{" "}
+                  {r.id} · Riesgo {(score * 100).toFixed(2)} % ·{" "}
                   {r.x.map((v, i) => `${v} ${E.units[i]}`).join(" / ")}
                 </p>
               ))
@@ -144,54 +124,47 @@ export function Evaluation({ ctx }) {
 export function Registry({
   ctx: {
     activeId,
+    project,
     activate,
     versions,
     V,
     draft,
-    cfg,
-    arch,
-    sets,
     history,
-    dataset,
     running,
+    registryBusy: busy,
+    setRegistryBusy: B,
     M,
   },
 }) {
-  let [name, N] = useState(""),
-    [busy, B] = useState(false);
+  let [name, N] = useState("");
   async function save() {
-    if (!name.trim() || !draft || running || !history.length) return;
+    if (!name.trim() || !draft || running || busy || !history.length) return;
     B(true);
     let id = crypto.randomUUID(),
       key = "indexeddb://kuntur-" + id,
       check;
+    const { test, normalization, importedRows, ...metadata } = draft.experiment;
     try {
       await draft.save(key);
       check = await E.tf.loadLayersModel(key);
-      let p = E.predict(draft, sets[2][0].x).risk,
-        q = E.predict(check, sets[2][0].x).risk;
-      if (Math.abs(p - q) > 1e-4)
+      check.normalization = normalization;
+      let p = E.predict(draft, test[0].x).risk,
+        q = E.predict(check, test[0].x).risk;
+      if (!Number.isFinite(p) || !Number.isFinite(q) || Math.abs(p - q) > 1e-4)
         throw Error("Predicción distinta después de recargar.");
       let v = {
         id,
         name: name.trim(),
         date: new Date().toISOString(),
         status: "Borrador",
-        arch: [...arch],
-        cfg: { ...cfg },
-        seed: dataset.seed,
-        source: dataset.source ?? "Sintético",
-        test: sets[2],
-        ref: E.refValues(sets[0]),
-        normalization: E.ranges,
-        metrics: E.metrics(sets[2], E.scores(draft, sets[2])),
+        ...metadata,
+        test,
+        normalization,
+        metrics: E.metrics(test, E.scores(draft, test)),
         epochs: history.length,
         configAtTraining: true,
       };
-      if (dataset.rows) await saveDataset(id, dataset.rows);
-      if (!put("versions", [v, ...versions]))
-        throw Error("Espacio insuficiente para el registro.");
-      V([v, ...versions]);
+      await V(list=>[v,...list]);
       N("");
       M("Versión guardada y predicción verificada tras su recarga.");
     } catch (e) {
@@ -208,8 +181,8 @@ export function Registry({
       let m =
         id === "demo"
           ? await E.loadDemo()
-          : await E.tf.loadLayersModel("indexeddb://kuntur-" + id);
-      activate(m, id);
+           : await E.loadVersion(versions.find((v) => v.id === id && v.status === "Aprobado"));
+      await activate(m, id);
       M("Modelo activo actualizado.");
     } catch (e) {
       M("No se pudo cargar el modelo: " + e.message);
@@ -219,12 +192,14 @@ export function Registry({
   }
   async function del(v) {
     if (!confirm(`¿Eliminar permanentemente «${v.name}»?`)) return;
+    B(true);
     try {
-      await E.tf.io.removeModel("indexeddb://kuntur-" + v.id);
-      V(versions.filter((a) => a.id !== v.id));
-      await saveDataset(v.id, null);
+      await V(list=>list.filter((a) => a.id !== v.id));
+      if(!v.legacy)await E.tf.io.removeModel("indexeddb://kuntur-" + v.id);
     } catch (e) {
       M(e.message);
+    } finally {
+      B(false);
     }
   }
   return (
@@ -233,8 +208,8 @@ export function Registry({
         <h3>Registrar el último entrenamiento</h3>
         <p>
           {draft && history.length
-            ? `${history.length} épocas completadas · arquitectura 5 → ${arch.join(" → ")} → 1`
-            : "Entrena una red para registrar una versión propia. La demo ya está disponible."}
+             ? `${history.length} épocas completadas · arquitectura 5 → ${draft.experiment.arch.join(" → ")} → 1`
+            : "Entrena una red para registrar una versión propia."}
         </p>
         <div className="actions">
           <input
@@ -262,13 +237,12 @@ export function Registry({
           difieren, la comparación es orientativa.
         </p>
         {[
-          {
+           ...(project.demo?[{
+             ...E.getDemoExperiment(),
             id: "demo",
             name: "Kuntur · Demo 1.0",
             status: "Aprobado",
-            arch: [12, 6],
-            seed: 1107,
-          },
+          }]:[]),
           ...versions,
         ].map((v) => (
           <article className="version" key={v.id}>
@@ -279,7 +253,7 @@ export function Registry({
               </span>
             </div>
             <p>
-              5 → {v.arch.join(" → ")} → 1 · Semilla {v.seed} ·{" "}
+              5 → {v.arch.join(" → ")} → 1 · {versionLabel(project,v.datasetVersionId??project.demoVersion)} · Semilla {v.seed} ·{" "}
               {v.date
                 ? new Date(v.date).toLocaleString("es-PE")
                 : "Modelo inicial incluido"}
@@ -293,7 +267,8 @@ export function Registry({
             )}
             <div className="actions">
               {v.status !== "Aprobado" ? (
-                <button
+                 <button
+                   disabled={busy}
                   onClick={() =>
                     V(
                       versions.map((a) =>
@@ -307,7 +282,7 @@ export function Registry({
                             }
                           : a,
                       ),
-                    )
+                    ).catch(e=>M(e.message))
                   }
                 >
                   {v.status === "Borrador"
@@ -334,53 +309,8 @@ export function Registry({
           </article>
         ))}
       </div>
-      <details className="panel">
-        <summary>Restablecer laboratorio</summary>
-        <p>
-          Elimina cuentas, sesión, registros y modelos locales de Kuntur Neural.
-        </p>
-        <button
-          disabled={running || busy}
-          onClick={async () => {
-            if (!confirm("¿Borrar todos los datos locales del laboratorio?"))
-              return;
-            try {
-              for (let k of Object.keys(await E.tf.io.listModels()).filter(
-                (k) => k.startsWith("indexeddb://kuntur-"),
-              ))
-                await E.tf.io.removeModel(k);
-              for (const v of versions) await saveDataset(v.id, null);
-              clear();
-              location.reload();
-            } catch (e) {
-              M(e.message);
-            }
-          }}
-        >
-          Restablecer demo
-        </button>
-      </details>
+      <section className="panel"><h3>Entrenamientos del proyecto</h3>{!project.runs.length&&<p>Aún no hay entrenamientos propios.</p>}{project.runs.slice().reverse().map(r=><p key={r.id}>{r.status} · {new Date(r.date).toLocaleString()} · {r.epochs} épocas · 5 → {r.arch.join(' → ')} → 1 · F1 al 50 %: {r.metrics?.F1?.toFixed(3)??'—'} · {versionLabel(project,r.datasetVersionId)}</p>)}</section>
     </>
   );
 }
-async function saveDataset(id, rows) {
-  return new Promise((resolve, reject) => {
-    let req = indexedDB.open("kuntur-datasets-v1", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("files");
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      let db = req.result,
-        tx = db.transaction("files", "readwrite");
-      if (rows) tx.objectStore("files").put(rows, id);
-      else tx.objectStore("files").delete(id);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error);
-      };
-    };
-  });
-}
+function versionLabel(project,id){for(const d of project.datasets){const i=d.versions.findIndex(v=>v.id===id);if(i!==-1)return `${d.name} · v${i+1}`}return 'Sin procedencia documentada'}

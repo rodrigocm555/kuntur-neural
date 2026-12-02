@@ -1,6 +1,6 @@
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { fields, normalize, units } from "./engine";
-import { csv, parseCSV } from "./csv";
+import DatasetCatalog from './DatasetCatalog';
 export function Stats({ items }) {
   return (
     <div className="metrics">
@@ -13,15 +13,12 @@ export function Stats({ items }) {
     </div>
   );
 }
-export default function Data({
-  ctx: { rows, sets, dataset, changeData, M, running },
-}) {
+export default function Data({ctx}) {return <><DatasetCatalog ctx={ctx}/>{ctx.dataset&&<DataTable key={ctx.dataset.id} {...ctx}/>}</>}
+function DataTable({rows,sets,dataset}) {
   let [q, Q] = useState(""),
     [filter, F] = useState("Todas"),
     [p, P] = useState(0),
-    [id, I] = useState(null),
-    [seed, S] = useState(dataset.seed),
-    file = useRef();
+    [id, I] = useState(null);
   let filtered = rows.filter(
       (r) =>
         (r.id.toLowerCase().includes(q.toLowerCase()) || r.date.includes(q)) &&
@@ -31,37 +28,13 @@ export default function Data({
     page = Math.min(max, p),
     record = rows.find((r) => r.id === id),
     frauds = rows.filter((r) => r.y).length;
-  async function importFile(e) {
-    let f = e.target.files[0];
-    if (!f) return;
-    try {
-      if (f.size > 3e6) throw Error("El archivo supera 3 MB.");
-      let data = parseCSV(await f.text());
-      changeData({ rows: data, seed: +seed, source: f.name });
-      P(0);
-      I(null);
-      M(`${data.length} operaciones importadas.`);
-    } catch (err) {
-      M(err.message);
-    }
-    e.target.value = "";
-  }
-  function download() {
-    let a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob(["\uFEFF" + csv(rows)], { type: "text/csv;charset=utf-8" }),
-    );
-    a.download = "kuntur-operaciones.csv";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
   return (
     <>
       <div className="panel">
         <div className="panel-head">
           <h3>Dataset simulado</h3>
           <span className="badge">
-            {dataset.source ?? `SEMILLA ${dataset.seed}`}
+            {dataset?.source ?? (dataset?`SEMILLA ${dataset.seed}`:'Sin dataset')}
           </span>
         </div>
         <Stats
@@ -76,44 +49,11 @@ export default function Data({
           ]}
         />
         <p>
-          División estratificada · Entrenamiento: {sets[0].length} (70 %) ·
-          Validación: {sets[1].length} (15 %) · Prueba: {sets[2].length} (15 %).
+          División estratificada · Entrenamiento: {sets[0].length} ·
+          Validación: {sets[1].length} · Prueba: {sets[2].length}.
           Los identificadores y las fechas no entran en la red.
         </p>
-        <div className="actions">
-          <button onClick={download}>Descargar CSV</button>
-          <button disabled={running} onClick={() => file.current.click()}>
-            Importar CSV
-          </button>
-          <input
-            hidden
-            ref={file}
-            type="file"
-            accept=".csv,text/csv"
-            onChange={importFile}
-          />
-          <label>
-            Semilla{" "}
-            <input
-              type="number"
-              value={seed}
-              onChange={(e) => S(e.target.value)}
-            />
-          </label>
-          <button
-            disabled={running || seed === "" || !Number.isSafeInteger(+seed)}
-            onClick={() => {
-              changeData({ seed: +seed, rows: null });
-              P(0);
-              I(null);
-              M(
-                "Dataset regenerado. El modelo activo conserva su entrenamiento original.",
-              );
-            }}
-          >
-            Regenerar
-          </button>
-        </div>
+        <div className="partition-strip" aria-label="Distribución real de particiones">{sets.map((s,i)=><span key={i} style={{flex:s.length}} title={`${s.length} filas`}>{Math.round(s.length*100/rows.length)} %</span>)}</div>
       </div>
       <div className="panel">
         <h3>Operaciones del historial</h3>
