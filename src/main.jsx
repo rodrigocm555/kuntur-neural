@@ -450,7 +450,7 @@ function App({space,project,commit,session,logout}) {
           </span><button className="theme-toggle" onClick={toggleTheme} aria-label="Modo claro" aria-pressed={theme==='light'} title={theme==='dark'?'Cambiar a modo claro':'Cambiar a modo oscuro'}>{theme==='dark'?<Sun size={17}/>:<Moon size={17}/>}</button></div>
         </header>
         <main className="module">
-          <div className="eyebrow">
+          {page!==8 && <><div className="eyebrow">
             <i />
             {page < 2
               ? "CENTRO DE OPERACIONES"
@@ -473,7 +473,7 @@ function App({space,project,commit,session,logout}) {
                  "Organiza los proyectos antifraude de tu perfil local.",
               ][page]
             }
-          </p>
+          </p></>}
           {page===8 ? <Projects {...{space,current:project,commit,locked,M,open}}/> : loading ? (
             <p>Preparando motor neuronal…</p>
           ) : ((!active && page===0)||(!dataset&&page===4)||(!active&&!draft&&page===5)) ? <div className="panel"><h3>{!dataset?'Aún no hay un dataset activo':'Aún no hay un modelo activo'}</h3><p>Selecciona los datos, entrena una red y activa una versión para analizar transferencias.</p><button onClick={()=>goto(!dataset?2:versions.length||draft?6:4)}>{!dataset?'Ir a datasets':versions.length||draft?'Ir al registro':'Ir a entrenamiento'}</button></div> : page === 0 ? (
