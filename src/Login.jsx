@@ -13,7 +13,7 @@ import {
   Layers3,
   Network as Nodes,
 } from "lucide-react";
-import Network from "./Network";
+import DigitalBrain from './DigitalBrain';
 import Starfield from './Starfield';
 import { get, put } from "./store";
 export function Logo() {
@@ -110,25 +110,7 @@ export default function Login({ enter, ws, acts, loading }) {
             Sigue cada señal, desde una transferencia digital hasta la decisión de una red antifraude.
           </p>
           <div className="hero-view">
-            <div className="view-title">
-              <span className="dot" /> TELEMETRÍA NEURONAL <span className="scope-tag">FIG. 01 / VISTA ESPACIAL</span>
-            </div>
-            <div className="hero-net">
-               <Network
-                integrated ns={ws.length?[5,...ws.map(v=>v.b.length)]:[5,12,6,1]}
-                ws={ws}
-                acts={acts}
-                paused={matchMedia("(prefers-reduced-motion: reduce)").matches}
-              />
-            </div>
-            <div className="net-caption">
-              {(ws.length?[5,...ws.map(v=>v.b.length)]:[5,12,6,1]).map((v,i,a)=>i===0?'ENTRADA':i===a.length-1?'SALIDA':'OCULTA 0'+i).map((a, i) => (
-                <span key={a}>
-                  <i />
-                  {a}
-                </span>
-              ))}
-            </div>
+            <DigitalBrain />
           </div>
           <div className="specs">
             {[
